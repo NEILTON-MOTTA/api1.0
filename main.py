@@ -15,3 +15,12 @@ app.include_router(produto.router)
 app.include_router(adm.router)
 app.include_router(controle_app.router)
 
+
+# ---------------------------------------------------------
+# API EXTERNA / PARCEIRO
+# ---------------------------------------------------------
+parceiro_app = FastAPI(
+    title="API PARCEIRO "
+)
+
+parceiro_app.include_router(parceiro.router)
