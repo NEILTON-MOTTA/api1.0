@@ -5,6 +5,7 @@ from routes import numerador_clientes   # importa valida_usuario.py
 from routes import produto              # importa produto.py
 from routes import adm                  # importa adm.py
 from routes import controle_app         # importa controle_app.py
+from routes import parceiro
 
 app = FastAPI()
 
