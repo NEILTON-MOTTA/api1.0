@@ -8,6 +8,8 @@ from typing import Dict, Any
 from psycopg2 import errors
 from funcoes.produto import buscar_quantidade_produto,contar_produtos_por_descricao
 from fastapi.responses import Response
+from funcoes.produto import montar_filtro_produtos, contar_produtos
+
 
 
 
@@ -72,7 +74,7 @@ def get_produto_por_codigo(codigo: str):
     cur = conn.cursor(cursor_factory=RealDictCursor)
     try:
         cur.execute("""
-      SELECT est_codigo, est_descricao,est_aplicacao,est_qtde,est_preco1,est_margem1,est_preco2,est_margem2,est_preco3,est_margem3,est_preco4,est_margem4,
+      SELECT est_codigo, est_codfabricante,est_codreferencia,est_descricao,est_aplicacao,est_qtde,est_preco1,est_margem1,est_preco2,est_margem2,est_preco3,est_margem3,est_preco4,est_margem4,
       fabricante.fab_fabricante,segmentos.seg_segmento
       FROM estoque left join  fabricante on fabricante.fab_codigo=estoque.est_fabricante
       left join  segmentos on segmentos.seg_codigo=estoque.est_segmento
@@ -88,6 +90,8 @@ def get_produto_por_codigo(codigo: str):
         return {
                  "codigo": produto["est_codigo"],
                  "descricao": produto["est_descricao"],
+                 "codfabricante": produto["est_codfabricante"],
+                 "codreferencia": produto["est_codreferencia"],
                  "aplicacao": produto["est_aplicacao"],
                  "fabricante": produto["fab_fabricante"],
                  "segmento": produto["seg_segmento"],
@@ -123,7 +127,7 @@ def get_produto_por_codfabricante(codfabricante: str):
     cur = conn.cursor(cursor_factory=RealDictCursor)
     try:
         cur.execute("""
-    SELECT est_codigo, est_descricao,est_aplicacao,est_qtde,est_preco1,est_margem1,est_preco2,est_margem2,est_preco3,est_margem3,est_preco4,est_margem4,
+    SELECT est_codigo,est_codfabricante,est_codreferencia est_descricao,est_aplicacao,est_qtde,est_preco1,est_margem1,est_preco2,est_margem2,est_preco3,est_margem3,est_preco4,est_margem4,
     fabricante.fab_fabricante,segmentos.seg_segmento
     FROM estoque left join  fabricante on fabricante.fab_codigo=estoque.est_fabricante
     left join  segmentos on segmentos.seg_codigo=estoque.est_segmento
@@ -138,6 +142,8 @@ def get_produto_por_codfabricante(codfabricante: str):
     if produto:
         return {
                  "codigo": produto["est_codigo"],
+                 "codfabricante": produto["est_codfabricante"],
+                 "codreferencia": produto["est_codreferencia"],
                  "descricao": produto["est_descricao"],
                  "aplicacao": produto["est_aplicacao"],
                  "fabricante": produto["fab_fabricante"],
@@ -551,10 +557,9 @@ def get_produto_numfotos(codigo: str):
     
 
 
-
-#------------------------------------------------------------  
-# --- Rota 7: Buscar Produto por descricao-------------------
-#------------------------------------------------------------
+# ------------------------------------------------------------
+# Rota 7: Buscar Produto por descricao
+# ------------------------------------------------------------
 @router.get("/produto_descricao/{descricao}", dependencies=[Depends(validar_api_key)])
 def get_produto_por_descricao(
     descricao: str,
@@ -563,43 +568,59 @@ def get_produto_por_descricao(
 ):
     descricao_produto = (descricao or "").strip().upper()
 
-    conn = get_conexao()
-    cursor = conn.cursor(cursor_factory=RealDictCursor)
-
-    total = contar_produtos_por_descricao(descricao_produto)
-
-    try:
-        cursor.execute(
-            """
-            SELECT 
-                est_codigo,
-                est_codfabricante,
-                est_descricao,
-                est_aplicacao,
-                est_qtde,
-                est_preco1,
-                est_margem1,
-                est_preco2,
-                est_margem2,
-                est_preco3,
-                est_margem3,
-                est_preco4,
-                est_margem4,
-                fabricante.fab_fabricante,
-                segmentos.seg_segmento
-            FROM estoque
-            LEFT JOIN fabricante 
-                ON fabricante.fab_codigo = estoque.est_fabricante
-            LEFT JOIN segmentos 
-                ON segmentos.seg_codigo = estoque.est_segmento
-            WHERE est_descricao ILIKE %s
-            ORDER BY est_descricao ASC
-            LIMIT %s OFFSET %s
-            """,
-            (f"{descricao_produto}%", limit, offset)
+    if not descricao_produto:
+        raise HTTPException(
+            status_code=400,
+            detail="Informe a descrição do produto."
         )
 
-        rows = cursor.fetchall()
+    # Monta o filtro dinamicamente
+    filtro, parametros = montar_filtro_produtos(descricao_produto)
+    
+    print("FILTRO SQL:", filtro, flush=True)
+    print("PARAMETROS:", parametros, flush=True)
+    conn = get_conexao()
+
+    try:
+        # Conta os produtos com o mesmo filtro
+        total = contar_produtos(conn, descricao_produto)
+
+        with conn.cursor(cursor_factory=RealDictCursor) as cursor:
+
+            sql = f"""
+                SELECT
+                    est_codigo,
+                    est_codfabricante,
+                    est_codreferencia,
+                    est_descricao,
+                    est_aplicacao,
+                    est_qtde,
+                    est_preco1,
+                    est_margem1,
+                    est_preco2,
+                    est_margem2,
+                    est_preco3,
+                    est_margem3,
+                    est_preco4,
+                    est_margem4,
+                    fabricante.fab_fabricante,
+                    segmentos.seg_segmento
+                FROM estoque
+                LEFT JOIN fabricante
+                    ON fabricante.fab_codigo = estoque.est_fabricante
+                LEFT JOIN segmentos
+                    ON segmentos.seg_codigo = estoque.est_segmento
+                WHERE {filtro}
+                ORDER BY est_descricao ASC, est_codigo ASC
+                LIMIT %s OFFSET %s
+            """
+
+            cursor.execute(
+                sql,
+                parametros + [limit, offset]
+            )
+
+            rows = cursor.fetchall()
 
         if not rows:
             raise HTTPException(
@@ -611,6 +632,7 @@ def get_produto_por_descricao(
             {
                 "codigo": r["est_codigo"],
                 "codfabricante": r["est_codfabricante"],
+                "codreferencia": r["est_codreferencia"],   
                 "descricao": r["est_descricao"],
                 "aplicacao": r["est_aplicacao"],
                 "fabricante": r["fab_fabricante"],
@@ -630,7 +652,6 @@ def get_produto_por_descricao(
         ]
 
         return {
-            
             "items": resultados,
             "offset": offset,
             "limit": limit,
@@ -638,5 +659,4 @@ def get_produto_por_descricao(
         }
 
     finally:
-        cursor.close()
         release_conexao(conn)

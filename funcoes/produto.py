@@ -73,29 +73,51 @@ def contar_produtos_por_descricao(descricao: str):
         cursor.close()
         release_conexao(conn)
 
+# -----------------------------------------------------------
+# Conta produtos utilizando a conexão existente
+# -----------------------------------------------------------
+def contar_produtos(conn, descricao_produto):
 
-#-----------------------------------------------------------
-# conta Produtos por descricao
-#-----------------------------------------------------------
-def contar_produtos():
-    conn = get_conexao()
-    cursor = conn.cursor()
+    filtro, parametros = montar_filtro_produtos(descricao_produto)
 
-    try:
-       cursor.execute("""
-       SELECT COUNT(*)
-       FROM estoque
-       """)
+    sql = f"""
+        SELECT COUNT(*)
+        FROM estoque
+        LEFT JOIN fabricante
+            ON fabricante.fab_codigo = estoque.est_fabricante
+        WHERE {filtro}
+    """
 
-       resultado = cursor.fetchone()
+    with conn.cursor() as cursor:
+        cursor.execute(sql, parametros)
 
-       if resultado is None:
-           return None
+        resultado = cursor.fetchone()
+        return resultado[0] if resultado else 0
 
-       return resultado[0]
+# -----------------------------------------------------------
+# cria sql pesquisa estoque
+# -----------------------------------------------------------
+def montar_filtro_produtos(descricao_produto):
+    palavras = descricao_produto.strip().split()
 
-    finally:
-        cursor.close()
-        release_conexao(conn)
+    if not palavras:
+        return "", []
 
+    # Primeira palavra: somente descrição
+    condicoes = ["estoque.est_descricao ILIKE %s"]
+    parametros = [f"{palavras[0]}%"]
 
+    # Demais palavras: descrição, aplicação ou fabricante
+    for palavra in palavras[1:]:
+        condicoes.append("""
+            (
+                estoque.est_descricao ILIKE %s
+                OR estoque.est_aplicacao ILIKE %s
+                OR fabricante.fab_fabricante ILIKE %s
+            )
+        """)
+
+        termo = f"%{palavra}%"
+        parametros.extend([termo, termo, termo])
+
+    return " AND ".join(condicoes), parametros
